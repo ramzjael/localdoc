@@ -4,12 +4,18 @@ import MarkdownEmptyState from './components/MarkdownEmptyState';
 import OfflineBadge from './components/OfflineBadge';
 import SplitView from './components/SplitView';
 import ThemeToggle from './components/ThemeToggle';
+import PdfPreview from './components/PdfPreview';
+import RawTextPanel from './components/RawTextPanel';
+import { usePdfExtraction } from './hooks/usePdfExtraction';
 import { formatBytes } from './lib/format';
 import { applyTheme, getInitialTheme, type Theme } from './lib/theme';
 
 export default function App() {
   const [file, setFile] = useState<File | null>(null);
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
+
+  const isPdf = file !== null && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name));
+  const extraction = usePdfExtraction(isPdf ? file : null);
 
   const toggleTheme = () => {
     const next: Theme = theme === 'dark' ? 'light' : 'dark';
@@ -51,15 +57,20 @@ export default function App() {
               >
                 Remove file
               </button>
+              {isPdf && <PdfPreview file={file} />}
             </div>
           ) : (
             <DropZone onFile={setFile} />
           )
         }
         right={
+          isPdf ? (
+            <RawTextPanel state={extraction} />
+          ) : (
           <MarkdownEmptyState
             message={file ? 'Processing is not available yet' : 'Markdown output will appear here'}
           />
+          )
         }
       />
     </div>

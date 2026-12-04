@@ -71,3 +71,6 @@ desktop.ini
 tmp/
 temp/
 *.tmp
+
+# ── pdfjs-dist assets copiados por scripts/copy-pdfjs-assets.mjs
+public/pdfjs/
