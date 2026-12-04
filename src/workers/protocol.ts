@@ -1,6 +1,6 @@
 import type { TokenStats } from '../parsers/types';
 
-/** Typed message protocol between the main thread and pdf.worker.ts. */
+/** Typed message protocol between the main thread and document Web Workers. */
 
 /** Same-origin URLs of the pdfjs-dist runtime assets served by the app. */
 export interface PdfAssetUrls {
@@ -26,6 +26,25 @@ export type PdfWorkerResponse =
       hasTextLayer: boolean;
       markdown: string;
       tokenStats: TokenStats;
+    }
+  | { type: 'cancelled' }
+  | { type: 'error'; message: string };
+
+export type DocxWorkerRequest =
+  | { type: 'open'; buffer: ArrayBuffer }
+  | { type: 'cancel' };
+
+export type DocxWorkerStage = 'extracting' | 'counting';
+
+export type DocxWorkerResponse =
+  | { type: 'progress'; stage: DocxWorkerStage }
+  | {
+      type: 'result';
+      html: string;
+      markdown: string;
+      hasContent: boolean;
+      tokenStats: TokenStats;
+      warnings: string[];
     }
   | { type: 'cancelled' }
   | { type: 'error'; message: string };

@@ -9,6 +9,7 @@ export interface ExtractionState {
   status: ExtractionStatus;
   done: number;
   total: number;
+  progressLabel?: string;
   markdown: string;
   tokenStats: TokenStats | null;
   hasTextLayer: boolean | null;

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import DocxPreview from './components/DocxPreview';
 import DropZone from './components/DropZone';
 import MarkdownEmptyState from './components/MarkdownEmptyState';
 import MarkdownPane from './components/MarkdownPane';
@@ -6,16 +7,37 @@ import OfflineBadge from './components/OfflineBadge';
 import PdfPreview from './components/PdfPreview';
 import SplitView from './components/SplitView';
 import ThemeToggle from './components/ThemeToggle';
+import { useDocxExtraction } from './hooks/useDocxExtraction';
 import { usePdfExtraction } from './hooks/usePdfExtraction';
 import { formatBytes } from './lib/format';
 import { applyTheme, getInitialTheme, type Theme } from './lib/theme';
+import {
+  detectFileKind,
+  formatDetectedFileType,
+  type DetectedFileKind,
+} from './utils/fileType';
+
+function getEmptyStateMessage(fileKind: DetectedFileKind | null): string {
+  switch (fileKind) {
+    case null:
+      return 'Markdown output will appear here';
+    case 'legacy-doc':
+      return 'Legacy .doc files are not supported. Save the file as .docx or PDF and try again.';
+    default:
+      return 'Only PDF and DOCX files are supported right now';
+  }
+}
 
 export default function App() {
   const [file, setFile] = useState<File | null>(null);
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
 
-  const isPdf = file !== null && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name));
-  const extraction = usePdfExtraction(isPdf ? file : null);
+  const fileKind = file ? detectFileKind(file) : null;
+  const isPdf = fileKind === 'pdf';
+  const isDocx = fileKind === 'docx';
+
+  const pdfExtraction = usePdfExtraction(isPdf ? file : null);
+  const docxExtraction = useDocxExtraction(isDocx ? file : null);
 
   const toggleTheme = () => {
     const next: Theme = theme === 'dark' ? 'light' : 'dark';
@@ -46,7 +68,7 @@ export default function App() {
                 <dt className="text-zinc-500 dark:text-zinc-400">Name</dt>
                 <dd className="break-all font-mono">{file.name}</dd>
                 <dt className="text-zinc-500 dark:text-zinc-400">Type</dt>
-                <dd className="font-mono">{file.type || 'unknown'}</dd>
+                <dd className="break-all font-mono">{formatDetectedFileType(file)}</dd>
                 <dt className="text-zinc-500 dark:text-zinc-400">Size</dt>
                 <dd className="font-mono">{formatBytes(file.size)}</dd>
               </dl>
@@ -58,6 +80,7 @@ export default function App() {
                 Remove file
               </button>
               {isPdf && <PdfPreview file={file} />}
+              {isDocx && <DocxPreview state={docxExtraction} />}
             </div>
           ) : (
             <DropZone onFile={setFile} />
@@ -65,15 +88,11 @@ export default function App() {
         }
         right={
           isPdf && file ? (
-            <MarkdownPane state={extraction} fileName={file.name} />
+            <MarkdownPane state={pdfExtraction} fileName={file.name} documentKind="pdf" />
+          ) : isDocx && file ? (
+            <MarkdownPane state={docxExtraction} fileName={file.name} documentKind="docx" />
           ) : (
-            <MarkdownEmptyState
-              message={
-                file
-                  ? 'Only PDF files are supported right now'
-                  : 'Markdown output will appear here'
-              }
-            />
+            <MarkdownEmptyState message={getEmptyStateMessage(fileKind)} />
           )
         }
       />

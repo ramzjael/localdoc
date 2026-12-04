@@ -35,7 +35,7 @@ export default function TokenCounter({ stats }: TokenCounterProps) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
         <div
           className="flex items-baseline gap-1.5"
-          title="Tokens in the raw uncleaned text extracted from the PDF"
+          title="Tokens in the raw uncleaned text extracted from the document"
         >
           <span className="text-zinc-500 dark:text-zinc-400">Raw:</span>
           <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200">

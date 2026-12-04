@@ -65,7 +65,7 @@ export default function DropZone({ onFile }: DropZoneProps) {
       <input
         ref={inputRef}
         type="file"
-        accept=".pdf,.docx,.csv,.json,.parquet"
+        accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.csv,.json,.parquet"
         onChange={handleChange}
         className="hidden"
       />

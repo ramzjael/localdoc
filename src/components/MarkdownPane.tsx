@@ -5,6 +5,7 @@ import {
   downloadMarkdownFile,
   toMarkdownFilename,
 } from '../utils/export';
+import type { DocumentFormat } from '../utils/fileType';
 import { renderSanitizedMarkdown } from '../utils/sanitize';
 import MarkdownEmptyState from './MarkdownEmptyState';
 import TokenCounter from './TokenCounter';
@@ -14,6 +15,7 @@ type ViewMode = 'source' | 'preview';
 interface MarkdownPaneProps {
   state: ExtractionState;
   fileName: string;
+  documentKind?: DocumentFormat;
 }
 
 const CHUNK_LINE_COUNT = 120;
@@ -29,8 +31,12 @@ function chunkMarkdownForSourceView(markdown: string): string[] {
   return chunks;
 }
 
-export default function MarkdownPane({ state, fileName }: MarkdownPaneProps) {
-  const { status, done, total, markdown, tokenStats, hasTextLayer, error } = state;
+export default function MarkdownPane({
+  state,
+  fileName,
+  documentKind = 'pdf',
+}: MarkdownPaneProps) {
+  const { status, done, total, progressLabel, markdown, tokenStats, hasTextLayer, error } = state;
   const [viewMode, setViewMode] = useState<ViewMode>('source');
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -192,22 +198,20 @@ export default function MarkdownPane({ state, fileName }: MarkdownPaneProps) {
       {status === 'running' && (
         <div className="space-y-1.5">
           <div className="flex justify-between text-xs text-zinc-500 dark:text-zinc-400">
-            <span>{total > 0 ? `Reconstructing page ${done} of ${total}…` : 'Opening PDF…'}</span>
+            <span>
+              {progressLabel ??
+                (total > 0
+                  ? `Reconstructing page ${done} of ${total}…`
+                  : `Opening ${documentKind.toUpperCase()}…`)}
+            </span>
             <span>{percent}%</span>
           </div>
-          <div
-            role="progressbar"
+          <progress
             aria-label="Extraction progress"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-            className="h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800"
-          >
-            <div
-              className="h-full rounded-full bg-zinc-900 transition-[width] dark:bg-zinc-100"
-              style={{ width: `${percent}%` }}
-            />
-          </div>
+            value={percent}
+            max={100}
+            className="extraction-progress block h-1.5 w-full overflow-hidden rounded-full"
+          />
         </div>
       )}
 
@@ -216,7 +220,7 @@ export default function MarkdownPane({ state, fileName }: MarkdownPaneProps) {
           role="alert"
           className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
         >
-          Could not read this PDF: {error}
+          Could not read this {documentKind.toUpperCase()}: {error}
         </p>
       )}
 
@@ -236,8 +240,7 @@ export default function MarkdownPane({ state, fileName }: MarkdownPaneProps) {
             {sourceChunks.map((chunk, idx) => (
               <pre
                 key={idx}
-                style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 600px' }}
-                className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-200"
+                className="md-source-chunk whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-200"
               >
                 {idx > 0 ? `\n${chunk}` : chunk}
               </pre>
