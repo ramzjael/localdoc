@@ -99,3 +99,18 @@ comandos en el resumen final; nunca afirmar que pasan sin haberlos ejecutado.
 - Commits pequeños con mensajes en formato *Conventional Commits* (`feat:`, `fix:`, `docs:`,
   `test:`, `refactor:`, `chore:`).
 - Si las especificaciones cambian, actualizar `specs/` en el mismo commit.
+
+## 9. Idioma: todo en inglés
+
+El proyecto apunta a una audiencia global en GitHub. A partir de ahora:
+
+- **Toda la interfaz de usuario** (etiquetas, botones, estados vacíos, tooltips, `aria-label`,
+  título de la página) se escribe en **inglés natural y conciso**.
+- **Todos los mensajes de error** (UI, workers, CLI, consola) se escriben en inglés.
+- **Toda la documentación nueva** (README, `SKILL.md`, comentarios de código, mensajes de
+  commit, textos de PR/issues) se escribe en inglés.
+- Las **tareas futuras** y sus entregables (incluidas las tareas 2–7 de `specs/PLAN.md`) deben
+  ejecutarse y reportarse con textos de producto en inglés.
+- Los documentos internos ya existentes (`AGENTS.md`, `specs/`) pueden permanecer en español
+  hasta que se decida traducirlos; cualquier texto nuevo que se añada a la documentación
+  pública del proyecto va en inglés.

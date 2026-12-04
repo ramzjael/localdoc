@@ -1,0 +1,67 @@
+import { useState } from 'react';
+import DropZone from './components/DropZone';
+import MarkdownEmptyState from './components/MarkdownEmptyState';
+import OfflineBadge from './components/OfflineBadge';
+import SplitView from './components/SplitView';
+import ThemeToggle from './components/ThemeToggle';
+import { formatBytes } from './lib/format';
+import { applyTheme, getInitialTheme, type Theme } from './lib/theme';
+
+export default function App() {
+  const [file, setFile] = useState<File | null>(null);
+  const [theme, setTheme] = useState<Theme>(getInitialTheme);
+
+  const toggleTheme = () => {
+    const next: Theme = theme === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    setTheme(next);
+  };
+
+  return (
+    <div className="flex h-full flex-col bg-zinc-50 text-zinc-900 dark:bg-black dark:text-zinc-100">
+      <header className="flex items-center justify-between border-b border-zinc-200 bg-white/80 px-4 py-2.5 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80">
+        <h1 className="flex items-center gap-2 text-sm font-semibold tracking-tight">
+          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-zinc-900 font-mono text-xs text-white dark:bg-zinc-100 dark:text-zinc-900">
+            L
+          </span>
+          LocalDoc
+        </h1>
+        <div className="flex items-center gap-3">
+          <OfflineBadge />
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+        </div>
+      </header>
+
+      <SplitView
+        left={
+          file ? (
+            <div className="space-y-4">
+              <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-sm dark:border-zinc-800 dark:bg-zinc-900/50">
+                <dt className="text-zinc-500 dark:text-zinc-400">Name</dt>
+                <dd className="break-all font-mono">{file.name}</dd>
+                <dt className="text-zinc-500 dark:text-zinc-400">Type</dt>
+                <dd className="font-mono">{file.type || 'unknown'}</dd>
+                <dt className="text-zinc-500 dark:text-zinc-400">Size</dt>
+                <dd className="font-mono">{formatBytes(file.size)}</dd>
+              </dl>
+              <button
+                type="button"
+                onClick={() => setFile(null)}
+                className="rounded-md border border-zinc-200 px-3 py-1.5 text-sm text-zinc-700 transition-colors hover:bg-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              >
+                Remove file
+              </button>
+            </div>
+          ) : (
+            <DropZone onFile={setFile} />
+          )
+        }
+        right={
+          <MarkdownEmptyState
+            message={file ? 'Processing is not available yet' : 'Markdown output will appear here'}
+          />
+        }
+      />
+    </div>
+  );
+}
