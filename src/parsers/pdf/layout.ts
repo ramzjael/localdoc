@@ -3,6 +3,7 @@ import { isListMarkerToken, segmentTablesAndLines, tryBuildTable } from './table
 
 const UNORDERED_LIST_RE = /^(?:[•●◦▪▸*-]|[–—](?=\s))\s+(.+)$/;
 const ORDERED_LIST_RE = /^(\d{1,3})[.)]\s+(.+)$/;
+const SUBSECTION_HEADING_RE = /^(\d+(?:\.\d+)+)\.?\s+(.+)$/;
 
 const COMPOUND_HYPHEN_PREFIXES = new Set([
   'anti',
@@ -431,14 +432,15 @@ export function joinTwoStringsDehyphenated(left: string, right: string): string 
   return `${left} ${right}`;
 }
 
-/** Infers Markdown heading level (1, 2, 3) relative to the document's median body font size. */
+/** Infers Markdown heading level (1-4) relative to the document's median body font size. */
 export function inferHeadingLevel(
   line: TextLine,
   medianFontSize: number,
   isVerticallyIsolated: boolean,
-): 1 | 2 | 3 | null {
+): 1 | 2 | 3 | 4 | null {
   const text = line.text.trim();
-  if (text.length === 0 || text.length > 180) return null;
+  // Never promote empty lines, long paragraphs/legal notices (> 110 chars), or lines ending in a period.
+  if (text.length === 0 || text.length > 110 || text.endsWith('.')) return null;
   if (!/\p{L}/u.test(text)) return null;
   if (UNORDERED_LIST_RE.test(text)) return null;
   if (isListMarkerToken(text)) return null;
@@ -446,19 +448,29 @@ export function inferHeadingLevel(
   if (/[,;]$/.test(text)) return null;
 
   const ratio = line.fontSize / Math.max(1, medianFontSize);
+
+  // Standalone short bold numbered subsections (e.g. "3.1 ...", "3.2.1 ...", "6.2 ...").
+  const subMatch = SUBSECTION_HEADING_RE.exec(text);
+  if (
+    subMatch &&
+    line.isBold &&
+    text.length < 90 &&
+    ratio >= 0.9 &&
+    /\p{L}/u.test(subMatch[2] ?? '')
+  ) {
+    if (ratio >= 1.55) return 1;
+    if (ratio >= 1.25) return 2;
+    const depth = (subMatch[1] ?? '').split('.').length;
+    return depth >= 3 ? 4 : 3;
+  }
+
   if (ratio >= 1.55) return 1;
   if (ratio >= 1.25) return 2;
   if (ratio >= 1.1) return 3;
-  if (ratio >= 1.04 && line.isBold && text.length <= 120) return 3;
+  if (ratio >= 1.04 && line.isBold) return 3;
 
-  // Academic/report section headers at 1.0x body size printed in bold on an isolated line.
-  if (
-    line.isBold &&
-    isVerticallyIsolated &&
-    ratio >= 0.98 &&
-    text.length <= 85 &&
-    (!text.endsWith('.') || /^(?:\d+(?:\.\d+)*|[IVXLC]+)\.\s+\S/.test(text))
-  ) {
+  // Academic/report section headers at ~1.0x body size printed in bold on an isolated short line.
+  if (line.isBold && isVerticallyIsolated && ratio >= 0.98 && text.length < 90) {
     return 3;
   }
 
@@ -511,11 +523,14 @@ function reconstructProseLines(
         const cand = lines[j]!;
         const prev = lines[j - 1]!;
         const dy = cand.y - prev.y;
-        const candLevel = inferHeadingLevel(cand, medianFontSize, false);
+        const candText = cand.text.trim();
         if (
-          candLevel === headingLevel &&
-          Math.abs(cand.fontSize - line.fontSize) <= 1.2 &&
-          dy <= line.fontSize * 1.55
+          Math.abs(cand.fontSize - line.fontSize) <= 0.35 &&
+          cand.isBold === line.isBold &&
+          dy <= Math.max(typicalLeading * 1.35, line.fontSize * 1.55) &&
+          !UNORDERED_LIST_RE.test(candText) &&
+          !ORDERED_LIST_RE.test(candText) &&
+          !SUBSECTION_HEADING_RE.test(candText)
         ) {
           headingParts.push(cand.text);
           j++;
@@ -523,13 +538,16 @@ function reconstructProseLines(
           break;
         }
       }
-      blocks.push({
-        kind: 'heading',
-        level: headingLevel,
-        text: joinLinesWithDehyphenation(headingParts),
-      });
-      i = j;
-      continue;
+      const mergedHeading = joinLinesWithDehyphenation(headingParts).trim();
+      if (mergedHeading.length <= 110 && !mergedHeading.endsWith('.')) {
+        blocks.push({
+          kind: 'heading',
+          level: headingLevel,
+          text: mergedHeading,
+        });
+        i = j;
+        continue;
+      }
     }
 
     // Check unordered or ordered list items.

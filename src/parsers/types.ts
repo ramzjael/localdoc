@@ -98,7 +98,7 @@ export interface CompactPageData {
 
 /** Semantic block produced by layout and table reconstruction. */
 export type MarkdownBlock =
-  | { kind: 'heading'; level: 1 | 2 | 3; text: string }
+  | { kind: 'heading'; level: 1 | 2 | 3 | 4; text: string }
   | { kind: 'paragraph'; text: string; continuesPrev?: boolean }
   | { kind: 'list'; ordered: boolean; items: string[] }
   | { kind: 'table'; headers: string[]; alignments: Array<'left' | 'right'>; rows: string[][] };

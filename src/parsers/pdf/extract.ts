@@ -7,8 +7,9 @@ import type {
   TextSpan,
 } from '../types.ts';
 
-const BOLD_FONT_RE = /bold|black|heavy|demi|semibold|extrabold|ultrabold/i;
+const BOLD_FONT_RE = /bold|black|heavy|demi|semibold|extrabold|ultrabold|\bcmbx\d*\b|-medi\b/i;
 const MULTI_SPACE_RE = / {3,}|\t+/;
+const OPAQUE_PDFJS_FONT_RE = /^g_d\d+_f\d+$/;
 
 function isRawTextItem(item: unknown): item is PdfRawTextItem {
   return (
@@ -52,6 +53,93 @@ function multiplyTransform(
 
 function detectBold(fontName: string, fontFamily: string): boolean {
   return BOLD_FONT_RE.test(fontName) || BOLD_FONT_RE.test(fontFamily);
+}
+
+/** Returns true when a 2D affine matrix [a, b, c, d, e, f] is rotated away from horizontal. */
+function isNonHorizontalTransform(t: readonly number[]): boolean {
+  const a = t[0] ?? 0;
+  const b = t[1] ?? 0;
+  const c = t[2] ?? 0;
+  const d = t[3] ?? 0;
+  if (a === 0 && b === 0 && c === 0 && d === 0) return true;
+  return Math.abs(b) > Math.abs(a) * 0.5 || Math.abs(c) > Math.abs(d) * 0.5;
+}
+
+/** Approximates relative glyph advance units for normalized bold-weight comparison across g_d*_f* fonts. */
+function estimateGlyphUnits(text: string): number {
+  let units = 0;
+  for (const ch of text) {
+    if ("iljtfr1.,:;!|()[]' ".includes(ch)) units += 0.52;
+    else if ('mwMW'.includes(ch)) units += 1.48;
+    else if (ch >= 'A' && ch <= 'Z') units += 1.28;
+    else units += 1.0;
+  }
+  return units;
+}
+
+/**
+ * Infers which opaque pdf.js font IDs (g_d0_f*) are bold weights by comparing normalized
+ * character advance width against each family's dominant regular body font on the page.
+ */
+function inferBoldOpaqueFonts(
+  items: readonly NormalizedTextItem[],
+  styles: Readonly<Record<string, { fontFamily?: string }>>,
+): Set<string> {
+  const stats = new Map<
+    string,
+    { chars: number; widthSum: number; unitSum: number; family: string }
+  >();
+  let totalPageChars = 0;
+
+  for (const item of items) {
+    if (!OPAQUE_PDFJS_FONT_RE.test(item.fontName) || item.isBold) continue;
+    const units = estimateGlyphUnits(item.text) * item.fontSize;
+    if (units <= 0 || item.width <= 0) continue;
+    const family = styles[item.fontName]?.fontFamily ?? '';
+    if (family === 'monospace') continue;
+
+    const len = item.text.length;
+    totalPageChars += len;
+    const cur = stats.get(item.fontName);
+    if (cur) {
+      cur.chars += len;
+      cur.widthSum += item.width;
+      cur.unitSum += units;
+    } else {
+      stats.set(item.fontName, {
+        chars: len,
+        widthSum: item.width,
+        unitSum: units,
+        family,
+      });
+    }
+  }
+
+  const boldFonts = new Set<string>();
+  if (stats.size < 2 || totalPageChars < 40) return boldFonts;
+
+  // Group by generic family (serif / sans-serif) and pick the highest-volume regular font.
+  const dominantByFamily = new Map<string, { fontName: string; chars: number; normAdv: number }>();
+  for (const [fontName, st] of stats) {
+    if (st.unitSum <= 0) continue;
+    const normAdv = st.widthSum / st.unitSum;
+    const prev = dominantByFamily.get(st.family);
+    if (!prev || st.chars > prev.chars) {
+      dominantByFamily.set(st.family, { fontName, chars: st.chars, normAdv });
+    }
+  }
+
+  for (const [fontName, st] of stats) {
+    const dom = dominantByFamily.get(st.family);
+    if (!dom || dom.fontName === fontName || dom.chars < 30) continue;
+    if (st.chars >= totalPageChars * 0.45) continue;
+    const normAdv = st.widthSum / st.unitSum;
+    if (normAdv >= dom.normAdv * 1.035 && normAdv <= dom.normAdv * 1.35) {
+      boldFonts.add(fontName);
+    }
+  }
+
+  return boldFonts;
 }
 
 export interface ExtractedPageGeometry {
@@ -130,6 +218,11 @@ export function extractPageGeometry(
 
     if (cleanStr.trim().length === 0) continue;
 
+    // Filter out vertically rotated or angled text elements (e.g. lateral "arXiv:..." margin stamps).
+    if (isNonHorizontalTransform(rawEntry.transform) || isNonHorizontalTransform(m)) {
+      continue;
+    }
+
     const fontName = rawEntry.fontName || 'unknown';
     const fontFamily = styles[fontName]?.fontFamily ?? '';
     const isBold = detectBold(fontName, fontFamily);
@@ -190,6 +283,15 @@ export function extractPageGeometry(
       hasLeadingSpace: leadSpaces > 0,
       hasTrailingSpace: trailSpaces > 0,
     });
+  }
+
+  const inferredBoldFonts = inferBoldOpaqueFonts(items, styles);
+  if (inferredBoldFonts.size > 0) {
+    for (const item of items) {
+      if (inferredBoldFonts.has(item.fontName)) {
+        item.isBold = true;
+      }
+    }
   }
 
   const spans = mergeItemsIntoSpans(items);
