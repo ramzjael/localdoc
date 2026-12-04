@@ -38,9 +38,10 @@ Se instalarán **solo en la tarea que las necesite**, tras verificar su existenc
 
 | Paquete | Tarea | Motivo |
 | ------- | ----- | ------ |
-| `js-tiktoken` (o `gpt-tokenizer`) | 3 | Contador real de tokens BPE (`o200k_base` / `cl100k_base`) totalmente offline. Se elegirá uno y se documentará aquí. |
+| `gpt-tokenizer` | 3 | Contador real de tokens BPE totalmente offline en JS puro (MIT, sin WASM ni red). Se importa únicamente `gpt-tokenizer/encoding/cl100k_base` para evitar bloat del bundle. |
+| `marked` | 3 | Renderizado GFM ligero (MIT, 0 dependencias, ~40 KB min, sin llamadas de red) para la vista previa renderizada de Markdown antes de sanitizar con DOMPurify. |
 | `turndown` + `turndown-plugin-gfm` | 4 | HTML de mammoth → Markdown con tablas GFM. |
-| `dompurify` | 4/6 | Sanitización anti-XSS de vistas previas HTML. |
+| `dompurify` | 3/4/6 | Sanitización anti-XSS de vistas previas HTML (Markdown renderizado y DOCX). |
 | `@playwright/test` | 6 | Pruebas end-to-end contra `corpus/`. |
 | `commander` (opcional) | 7 | Parsing de argumentos de la CLI (alternativa: `node:util` `parseArgs`, sin dependencia). |
 
@@ -109,9 +110,9 @@ sequenceDiagram
         W->>W: page.cleanup(), liberar referencias
         W-->>UI: progress { done, total } + markdown parcial
     end
-    W->>P: filtrar encabezados/pies repetidos (análisis global)
-    W-->>UI: result { markdown, rawText }
-    UI->>UI: contar tokens (raw vs limpio) y % de ahorro
+    W->>P: filtrar encabezados/pies repetidos y ensamblar Markdown
+    W->>W: contar tokens BPE (raw vs limpio) y % de ahorro
+    W-->>UI: result { markdown, tokenStats }
 ```
 
 - El filtrado de encabezados/pies requiere ver varias páginas: se conservan firmas ligeras

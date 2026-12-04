@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getPdfAssetUrls } from '../lib/pdfAssets';
+import type { TokenStats } from '../parsers/types';
 import type { PdfWorkerRequest, PdfWorkerResponse } from '../workers/protocol';
 
 export type ExtractionStatus = 'idle' | 'running' | 'done' | 'error';
@@ -8,8 +9,8 @@ export interface ExtractionState {
   status: ExtractionStatus;
   done: number;
   total: number;
-  /** Raw extracted text, one entry per page processed so far. */
-  pages: string[];
+  markdown: string;
+  tokenStats: TokenStats | null;
   hasTextLayer: boolean | null;
   error: string | null;
 }
@@ -18,12 +19,13 @@ const IDLE: ExtractionState = {
   status: 'idle',
   done: 0,
   total: 0,
-  pages: [],
+  markdown: '',
+  tokenStats: null,
   hasTextLayer: null,
   error: null,
 };
 
-/** Runs raw text extraction for a PDF file in a dedicated Web Worker. */
+/** Runs coordinate-based PDF-to-Markdown reconstruction and BPE token counting in a Web Worker. */
 export function usePdfExtraction(file: File | null): ExtractionState {
   const [state, setState] = useState<ExtractionState>(IDLE);
 
@@ -50,7 +52,7 @@ export function usePdfExtraction(file: File | null): ExtractionState {
             ...s,
             done: msg.done,
             total: msg.total,
-            pages: [...s.pages, ...msg.pages.map((p) => p.text)],
+            markdown: msg.previewMarkdown,
           }));
           break;
         case 'result':
@@ -58,6 +60,9 @@ export function usePdfExtraction(file: File | null): ExtractionState {
             ...s,
             status: 'done',
             done: msg.numPages,
+            total: msg.numPages,
+            markdown: msg.markdown,
+            tokenStats: msg.tokenStats,
             hasTextLayer: msg.hasTextLayer,
           }));
           break;

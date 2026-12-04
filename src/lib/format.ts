@@ -1,4 +1,4 @@
-/** Formatea un tamaño en bytes de forma legible (B, KB, MB, GB). */
+/** Formats a byte count into a human-readable unit (B, KB, MB, GB, TB). */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const units = ['KB', 'MB', 'GB', 'TB'];

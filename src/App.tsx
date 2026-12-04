@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import DropZone from './components/DropZone';
 import MarkdownEmptyState from './components/MarkdownEmptyState';
+import MarkdownPane from './components/MarkdownPane';
 import OfflineBadge from './components/OfflineBadge';
+import PdfPreview from './components/PdfPreview';
 import SplitView from './components/SplitView';
 import ThemeToggle from './components/ThemeToggle';
-import PdfPreview from './components/PdfPreview';
-import RawTextPanel from './components/RawTextPanel';
 import { usePdfExtraction } from './hooks/usePdfExtraction';
 import { formatBytes } from './lib/format';
 import { applyTheme, getInitialTheme, type Theme } from './lib/theme';
@@ -64,12 +64,16 @@ export default function App() {
           )
         }
         right={
-          isPdf ? (
-            <RawTextPanel state={extraction} />
+          isPdf && file ? (
+            <MarkdownPane state={extraction} fileName={file.name} />
           ) : (
-          <MarkdownEmptyState
-            message={file ? 'Processing is not available yet' : 'Markdown output will appear here'}
-          />
+            <MarkdownEmptyState
+              message={
+                file
+                  ? 'Only PDF files are supported right now'
+                  : 'Markdown output will appear here'
+              }
+            />
           )
         }
       />
