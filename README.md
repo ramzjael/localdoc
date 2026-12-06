@@ -9,7 +9,7 @@
 
 LocalDoc converts confidential **PDF** and **DOCX** documents into structured GitHub Flavored Markdown and lets you query **CSV, JSON/NDJSON, and Parquet** datasets with SQL directly in the browser—with **no backend, no external APIs, no CDN calls, and zero telemetry**. A lightweight **Node.js CLI** and an [**AI Agent Skill (`skill/SKILL.md`)**](skill/SKILL.md) run the exact same pure extraction engine outside the browser.
 
-> **Live Demo:** _Coming soon_ <!-- Replace with deployed URL, e.g. [Open LocalDoc](https://your-domain.example) -->
+> **Live Demo:** [https://ramzjael.github.io/localdoc/](https://ramzjael.github.io/localdoc/)
 
 ### Document Mode
 

@@ -20,7 +20,10 @@ function devCsp(): Plugin {
   };
 }
 
+const base = process.env['GITHUB_PAGES'] === 'true' ? '/localdoc/' : '/';
+
 export default defineConfig({
+  base,
   plugins: [react(), tailwindcss(), devCsp()],
   worker: { format: 'es' },
 });
