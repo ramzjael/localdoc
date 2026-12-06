@@ -12,6 +12,7 @@ export {
   executeReadOnlySql,
   loadDatasetIntoDuckDb,
   queryDatasetPage,
+  terminateDuckDbSession,
 } from './engine';
 export { normalizeJsonTextForDuckDb, type NormalizedJsonBuffer } from './jsonNormalize';
 export { formatDuckDbError, validateReadOnlySql } from './sqlGuard';

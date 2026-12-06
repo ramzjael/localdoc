@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import DataExplorerPane from './components/DataExplorerPane';
 import DocxPreview from './components/DocxPreview';
 import DropZone from './components/DropZone';
@@ -32,9 +32,13 @@ function getEmptyStateMessage(fileKind: DetectedFileKind | null): string {
   }
 }
 
+const FILE_ACCEPT =
+  '.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.csv,.tsv,.json,.jsonl,.ndjson,.parquet';
+
 export default function App() {
   const [file, setFile] = useState<File | null>(null);
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const replaceInputRef = useRef<HTMLInputElement>(null);
 
   const fileKind = file ? detectFileKind(file) : null;
   const isPdf = fileKind === 'pdf';
@@ -52,8 +56,39 @@ export default function App() {
     setTheme(next);
   };
 
+  const handleReplaceChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const nextFile = event.target.files?.[0];
+    if (nextFile) {
+      setFile(nextFile);
+    }
+    event.target.value = '';
+  };
+
+  const handleRootDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    const dropped = event.dataTransfer.files[0];
+    if (dropped) {
+      setFile(dropped);
+    }
+  };
+
   return (
-    <div className="flex h-full flex-col bg-zinc-50 text-zinc-900 dark:bg-black dark:text-zinc-100">
+    <div
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={handleRootDrop}
+      className="flex h-full flex-col bg-zinc-50 text-zinc-900 dark:bg-black dark:text-zinc-100"
+    >
+      {file && (
+        <input
+          ref={replaceInputRef}
+          type="file"
+          accept={FILE_ACCEPT}
+          onChange={handleReplaceChange}
+          aria-label="Switch active file"
+          className="hidden"
+        />
+      )}
       <header className="flex items-center justify-between border-b border-zinc-200 bg-white/80 px-4 py-2.5 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80">
         <div className="flex items-center gap-2.5">
           <h1 className="flex items-center gap-2 text-sm font-semibold tracking-tight">
@@ -84,6 +119,7 @@ export default function App() {
             <DataExplorerPane
               file={file}
               dataMode={dataMode}
+              onChangeFile={() => replaceInputRef.current?.click()}
               onRemoveFile={() => setFile(null)}
             />
           ) : (
@@ -96,13 +132,22 @@ export default function App() {
                 <dt className="text-zinc-500 dark:text-zinc-400">Size</dt>
                 <dd className="font-mono">{formatBytes(file.size)}</dd>
               </dl>
-              <button
-                type="button"
-                onClick={() => setFile(null)}
-                className="rounded-md border border-zinc-200 px-3 py-1.5 text-sm text-zinc-700 transition-colors hover:bg-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 dark:border-zinc-800 dark:bg-zinc-300 dark:hover:bg-zinc-800"
-              >
-                Remove file
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => replaceInputRef.current?.click()}
+                  className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+                >
+                  Change file
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFile(null)}
+                  className="rounded-md border border-zinc-200 px-3 py-1.5 text-sm text-zinc-700 transition-colors hover:bg-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                >
+                  Remove file
+                </button>
+              </div>
               {isPdf && <PdfPreview file={file} />}
               {isDocx && <DocxPreview state={docxExtraction} />}
             </div>

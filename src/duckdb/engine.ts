@@ -23,6 +23,11 @@ interface DuckDbSession {
 let activeSessionPromise: Promise<DuckDbSession> | null = null;
 let registeredFileName: string | null = null;
 let fileSeq = 0;
+let desiredDataSession = false;
+let idleTerminationTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Grace period before terminating an unused DuckDB Web Worker after leaving Data Mode. */
+const LEAVE_DATA_MODE_IDLE_MS = 250;
 
 /** Serializes async operations against the shared DuckDB worker connection. */
 let operationChain: Promise<void> = Promise.resolve();
@@ -34,6 +39,23 @@ function runSerialized<T>(task: () => Promise<T>): Promise<T> {
     () => undefined,
   );
   return result;
+}
+
+function cancelIdleTermination(): void {
+  if (idleTerminationTimer !== null) {
+    clearTimeout(idleTerminationTimer);
+    idleTerminationTimer = null;
+  }
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new DOMException('Dataset operation cancelled', 'AbortError');
+  }
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === 'AbortError';
 }
 
 async function createSession(): Promise<DuckDbSession> {
@@ -208,10 +230,16 @@ async function registerBinaryOrCsvView(
 export function loadDatasetIntoDuckDb(
   file: File,
   format: DataFileFormat,
+  signal?: AbortSignal,
 ): Promise<LoadedDatasetSummary> {
+  desiredDataSession = true;
+  cancelIdleTermination();
+
   return runSerialized(async () => {
+    throwIfAborted(signal);
     try {
       const { duckdb, db, conn } = await getSession();
+      throwIfAborted(signal);
       await dropExistingDataRelation(db, conn);
 
       const ext = format === 'parquet' ? 'parquet' : format === 'json' ? 'json' : 'csv';
@@ -223,7 +251,16 @@ export function loadDatasetIntoDuckDb(
         await registerBinaryOrCsvView(duckdb, db, conn, file, format, virtualName);
       }
 
+      if (signal?.aborted) {
+        await dropExistingDataRelation(db, conn);
+        throwIfAborted(signal);
+      }
+
       const summaryTable = await conn.query('SUMMARIZE data');
+      if (signal?.aborted) {
+        await dropExistingDataRelation(db, conn);
+        throwIfAborted(signal);
+      }
       const extracted = extractArrowTableRows(summaryTable, 10_000);
       const colIndexByName = new Map<string, number>();
       extracted.columns.forEach((col, idx) => colIndexByName.set(col.name, idx));
@@ -277,6 +314,7 @@ export function loadDatasetIntoDuckDb(
         stats,
       };
     } catch (err: unknown) {
+      if (isAbortError(err)) throw err;
       throw new Error(formatDuckDbError(err));
     }
   });
@@ -287,10 +325,14 @@ export function queryDatasetPage(
   offset: number,
   limit: number,
   knownColumns?: readonly DataColumnSchema[],
+  signal?: AbortSignal,
 ): Promise<SqlQueryResult> {
+  cancelIdleTermination();
   return runSerialized(async () => {
+    throwIfAborted(signal);
     try {
       const { conn } = await getSession();
+      throwIfAborted(signal);
       const safeLimit = Math.max(1, Math.min(1_000, Math.floor(limit)));
       const safeOffset = Math.max(0, Math.floor(offset));
 
@@ -313,6 +355,7 @@ export function queryDatasetPage(
         elapsedMs,
       };
     } catch (err: unknown) {
+      if (isAbortError(err)) throw err;
       throw new Error(formatDuckDbError(err));
     }
   });
@@ -322,11 +365,15 @@ export function queryDatasetPage(
 export function executeReadOnlySql(
   rawSql: string,
   maxExtractedRows = 5_000,
+  signal?: AbortSignal,
 ): Promise<SqlQueryResult> {
+  cancelIdleTermination();
   return runSerialized(async () => {
+    throwIfAborted(signal);
     const validatedSql = validateReadOnlySql(rawSql);
     try {
       const { conn } = await getSession();
+      throwIfAborted(signal);
       const t0 = performance.now();
       const arrowTable = await conn.query(validatedSql);
       const elapsedMs = Math.max(0, Math.round(performance.now() - t0));
@@ -337,17 +384,75 @@ export function executeReadOnlySql(
         elapsedMs,
       };
     } catch (err: unknown) {
+      if (isAbortError(err)) throw err;
       throw new Error(formatDuckDbError(err));
     }
   });
 }
 
-/** Releases the currently loaded dataset and any registered file handle inside DuckDB. */
-export function clearLoadedDataset(): Promise<void> {
+async function shutdownSessionInstance(sessionPromise: Promise<DuckDbSession>): Promise<void> {
+  try {
+    const { db, conn, worker } = await sessionPromise;
+    await dropExistingDataRelation(db, conn);
+    try {
+      await conn.close();
+    } catch {
+      /* ignore close errors */
+    }
+    try {
+      await db.terminate();
+    } catch {
+      /* ignore terminate errors */
+    }
+    worker.terminate();
+  } catch {
+    /* ignore teardown errors on failed initialization */
+  }
+}
+
+/** Terminates the DuckDB-WASM worker immediately, reclaiming all WASM linear memory. */
+export function terminateDuckDbSession(): Promise<void> {
+  desiredDataSession = false;
+  cancelIdleTermination();
   if (!activeSessionPromise) return Promise.resolve();
   return runSerialized(async () => {
     if (!activeSessionPromise) return;
+    const pending = activeSessionPromise;
+    activeSessionPromise = null;
+    registeredFileName = null;
+    await shutdownSessionInstance(pending);
+  });
+}
+
+/**
+ * Releases the currently loaded dataset and schedules termination of the idle DuckDB Web Worker
+ * if no new dataset is opened within `terminateIdleAfterMs`.
+ */
+export function clearLoadedDataset(
+  terminateIdleAfterMs = LEAVE_DATA_MODE_IDLE_MS,
+): Promise<void> {
+  desiredDataSession = false;
+  cancelIdleTermination();
+  if (!activeSessionPromise) return Promise.resolve();
+
+  const dropPromise = runSerialized(async () => {
+    if (desiredDataSession || !activeSessionPromise) return;
     const { db, conn } = await activeSessionPromise;
+    if (desiredDataSession) return;
     await dropExistingDataRelation(db, conn);
   });
+
+  idleTerminationTimer = setTimeout(() => {
+    idleTerminationTimer = null;
+    if (desiredDataSession || !activeSessionPromise) return;
+    void runSerialized(async () => {
+      if (desiredDataSession || !activeSessionPromise) return;
+      const pending = activeSessionPromise;
+      activeSessionPromise = null;
+      registeredFileName = null;
+      await shutdownSessionInstance(pending);
+    });
+  }, Math.max(0, terminateIdleAfterMs));
+
+  return dropPromise;
 }

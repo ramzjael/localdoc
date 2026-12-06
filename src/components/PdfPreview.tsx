@@ -14,16 +14,23 @@ interface PageViewProps {
   pdf: PDFDocumentProxy;
   pageNumber: number;
   width: number;
-  /** Aspect ratio (height / width) used for the placeholder before rendering. */
+  /** Default aspect ratio (height / width) used for the placeholder before rendering. */
   ratio: number;
 }
 
-/** Renders one page lazily: only while it is near the viewport. */
+/** Maximum device pixel ratio for preview bitmaps to keep memory bounded on 8 GB machines. */
+const MAX_PREVIEW_DPR = 2;
+
+/** Renders one page lazily: only while it is near the viewport, with zero inline CSS styles. */
 function PageView({ pdf, pageNumber, width, ratio }: PageViewProps) {
   const holder = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = useState(false);
-  const [height, setHeight] = useState(Math.round(width * ratio));
+  const [pageRatio, setPageRatio] = useState(ratio);
+
+  useEffect(() => {
+    setPageRatio(ratio);
+  }, [ratio]);
 
   useEffect(() => {
     const el = holder.current;
@@ -38,44 +45,64 @@ function PageView({ pdf, pageNumber, width, ratio }: PageViewProps) {
 
   useEffect(() => {
     const target = canvas.current;
-    if (!visible || !target) return;
+    if (!visible || !target || width <= 0) return;
     let cancelled = false;
-    let task: { cancel: () => void; promise: Promise<unknown> } | null = null;
+    let renderTask: { cancel: () => void; promise: Promise<unknown> } | null = null;
     pdf
       .getPage(pageNumber)
       .then((page) => {
+        const safeCleanup = () => {
+          try {
+            page.cleanup();
+          } catch {
+            /* document may already be destroyed after rapid file switch */
+          }
+        };
         if (cancelled) {
-          page.cleanup();
+          safeCleanup();
           return;
         }
         const base = page.getViewport({ scale: 1 });
-        const scale = width / base.width;
-        const viewport = page.getViewport({ scale: scale * window.devicePixelRatio });
-        target.width = Math.floor(viewport.width);
-        target.height = Math.floor(viewport.height);
-        setHeight(Math.round(width * (base.height / base.width)));
-        task = page.render({ canvas: target, viewport });
-        return task.promise.finally(() => page.cleanup());
+        if (base.width > 0 && base.height > 0) {
+          setPageRatio(base.height / base.width);
+        }
+        const scale = width / Math.max(1, base.width);
+        const dpr = Math.min(window.devicePixelRatio || 1, MAX_PREVIEW_DPR);
+        const viewport = page.getViewport({ scale: scale * dpr });
+        target.width = Math.max(1, Math.floor(viewport.width));
+        target.height = Math.max(1, Math.floor(viewport.height));
+        renderTask = page.render({ canvas: target, viewport });
+        return renderTask.promise.finally(safeCleanup);
       })
       .catch(() => {
-        /* cancelled renders reject; nothing to report */
+        /* cancelled renders or disposed documents reject; nothing to report */
       });
     return () => {
       cancelled = true;
-      task?.cancel();
-      // Release the bitmap memory of pages that scrolled out of range.
+      try {
+        renderTask?.cancel();
+      } catch {
+        /* ignore cancel errors on disposed tasks */
+      }
+      // Release the bitmap memory of pages that scrolled out of range or unmounted.
       target.width = 0;
       target.height = 0;
     };
   }, [visible, pdf, pageNumber, width]);
 
+  const viewBoxHeight = Math.max(1, Math.round(1000 * pageRatio));
+
   return (
     <div
       ref={holder}
-      style={{ width, height }}
-      className="relative mx-auto overflow-hidden rounded-sm bg-white shadow-md ring-1 ring-zinc-300 dark:ring-zinc-700"
+      className="relative mx-auto w-full overflow-hidden rounded-sm bg-white shadow-md ring-1 ring-zinc-300 dark:ring-zinc-700"
     >
-      <canvas ref={canvas} style={{ width, height }} className="block" />
+      <svg
+        viewBox={`0 0 1000 ${viewBoxHeight}`}
+        aria-hidden="true"
+        className="pointer-events-none block h-auto w-full select-none"
+      />
+      <canvas ref={canvas} width={0} height={0} className="absolute inset-0 block h-full w-full" />
       <span className="pointer-events-none absolute bottom-1 right-2 rounded bg-black/50 px-1.5 text-[10px] text-white">
         {pageNumber}
       </span>
@@ -102,37 +129,64 @@ export default function PdfPreview({ file }: PdfPreviewProps) {
 
   useEffect(() => {
     let disposed = false;
-    const buffer = file.arrayBuffer();
+    let pdfWorker: pdfjs.PDFWorker | null = null;
     let task: PDFDocumentLoadingTask | null = null;
     setPdf(null);
     setError(null);
-    buffer
+
+    file
+      .arrayBuffer()
       .then((data) => {
         if (disposed) return null;
-        task = pdfjs.getDocument({ data: new Uint8Array(data), ...getPdfAssetUrls() });
+        pdfWorker = new pdfjs.PDFWorker();
+        task = pdfjs.getDocument({
+          data: new Uint8Array(data),
+          worker: pdfWorker,
+          ...getPdfAssetUrls(),
+        });
         return task.promise;
       })
       .then(async (doc) => {
         if (!doc || disposed) return;
         const first = await doc.getPage(1);
         const v = first.getViewport({ scale: 1 });
-        first.cleanup();
+        try {
+          first.cleanup();
+        } catch {
+          /* ignore */
+        }
         if (disposed) return;
-        setRatio(v.height / v.width);
+        if (v.width > 0 && v.height > 0) {
+          setRatio(v.height / v.width);
+        }
         setPdf(doc);
       })
       .catch((e: unknown) => {
         if (disposed) return;
         setError(e instanceof Error ? e.message : 'Could not render the PDF preview');
       });
+
     return () => {
       disposed = true;
-      void task?.destroy();
+      const workerToDestroy = pdfWorker;
+      const taskToDestroy = task;
+      pdfWorker = null;
+      task = null;
+      if (taskToDestroy) {
+        void taskToDestroy
+          .destroy()
+          .catch(() => undefined)
+          .finally(() => {
+            workerToDestroy?.destroy();
+          });
+      } else {
+        workerToDestroy?.destroy();
+      }
     };
   }, [file]);
 
   return (
-    <div ref={container} className="w-full">
+    <div ref={container} className="w-full px-1">
       {error ? (
         <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
           Preview unavailable: {error}

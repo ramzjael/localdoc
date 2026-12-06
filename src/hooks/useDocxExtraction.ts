@@ -32,9 +32,21 @@ export function useDocxExtraction(file: File | null): DocxExtractionState {
     }
 
     let disposed = false;
-    const worker = new Worker(new URL('../workers/docx.worker.ts', import.meta.url), {
-      type: 'module',
-    });
+    let worker: Worker | null = null;
+
+    const shutdownWorker = (sendCancel: boolean): void => {
+      const active = worker;
+      if (!active) return;
+      worker = null;
+      if (sendCancel) {
+        try {
+          active.postMessage({ type: 'cancel' } satisfies DocxWorkerRequest);
+        } catch {
+          /* worker may already be closing */
+        }
+      }
+      active.terminate();
+    };
 
     setState({
       ...IDLE_DOCX,
@@ -44,69 +56,79 @@ export function useDocxExtraction(file: File | null): DocxExtractionState {
       progressLabel: 'Opening DOCX…',
     });
 
-    worker.onmessage = (event: MessageEvent<DocxWorkerResponse>) => {
-      if (disposed) return;
-      const msg = event.data;
-      switch (msg.type) {
-        case 'progress':
-          setState((s) => ({
-            ...s,
-            done: msg.stage === 'extracting' ? 1 : 2,
-            total: 2,
-            progressLabel:
-              msg.stage === 'extracting'
-                ? 'Converting DOCX structure…'
-                : 'Counting BPE tokens…',
-          }));
-          break;
-        case 'result': {
-          const previewHtml = sanitizeDocxHtml(msg.html);
-          setState((s) => ({
-            ...s,
-            status: 'done',
-            done: 2,
-            total: 2,
-            progressLabel: undefined,
-            markdown: msg.markdown,
-            tokenStats: msg.tokenStats,
-            hasTextLayer: msg.hasContent ? true : null,
-            previewHtml,
-            warnings: msg.warnings,
-          }));
-          break;
-        }
-        case 'error':
-          setState((s) => ({
-            ...s,
-            status: 'error',
-            progressLabel: undefined,
-            error: msg.message,
-          }));
-          break;
-        case 'cancelled':
-          break;
-      }
-    };
-
-    worker.onerror = () => {
-      if (disposed) return;
-      setState((s) => ({
-        ...s,
-        status: 'error',
-        progressLabel: undefined,
-        error: 'The DOCX worker crashed unexpectedly',
-      }));
-    };
-
     file
       .arrayBuffer()
       .then((buffer) => {
         if (disposed) return;
+        const nextWorker = new Worker(new URL('../workers/docx.worker.ts', import.meta.url), {
+          type: 'module',
+        });
+        worker = nextWorker;
+
+        nextWorker.onmessage = (event: MessageEvent<DocxWorkerResponse>) => {
+          if (disposed) return;
+          const msg = event.data;
+          switch (msg.type) {
+            case 'progress':
+              setState((s) => ({
+                ...s,
+                done: msg.stage === 'extracting' ? 1 : 2,
+                total: 2,
+                progressLabel:
+                  msg.stage === 'extracting'
+                    ? 'Converting DOCX structure…'
+                    : 'Counting BPE tokens…',
+              }));
+              break;
+            case 'result': {
+              shutdownWorker(false);
+              const previewHtml = sanitizeDocxHtml(msg.html);
+              setState((s) => ({
+                ...s,
+                status: 'done',
+                done: 2,
+                total: 2,
+                progressLabel: undefined,
+                markdown: msg.markdown,
+                tokenStats: msg.tokenStats,
+                hasTextLayer: msg.hasContent ? true : null,
+                previewHtml,
+                warnings: msg.warnings,
+              }));
+              break;
+            }
+            case 'error':
+              shutdownWorker(false);
+              setState((s) => ({
+                ...s,
+                status: 'error',
+                progressLabel: undefined,
+                error: msg.message,
+              }));
+              break;
+            case 'cancelled':
+              shutdownWorker(false);
+              break;
+          }
+        };
+
+        nextWorker.onerror = () => {
+          if (disposed) return;
+          shutdownWorker(false);
+          setState((s) => ({
+            ...s,
+            status: 'error',
+            progressLabel: undefined,
+            error: 'The DOCX worker crashed unexpectedly',
+          }));
+        };
+
         const request: DocxWorkerRequest = { type: 'open', buffer };
-        worker.postMessage(request, [buffer]);
+        nextWorker.postMessage(request, [buffer]);
       })
       .catch(() => {
         if (disposed) return;
+        shutdownWorker(false);
         setState((s) => ({
           ...s,
           status: 'error',
@@ -117,8 +139,7 @@ export function useDocxExtraction(file: File | null): DocxExtractionState {
 
     return () => {
       disposed = true;
-      worker.postMessage({ type: 'cancel' } satisfies DocxWorkerRequest);
-      worker.terminate();
+      shutdownWorker(true);
     };
   }, [file]);
 

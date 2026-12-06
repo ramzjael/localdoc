@@ -191,10 +191,15 @@ export function createPdfReconstructor(totalPages: number): PdfDocumentReconstru
       const markdown = reconstructPagesToMarkdown(pages, totalPages, fontHistogram);
       const rawText = rawPages.join('\n\n');
       const medianFontSize = computeMedianFontSize(fontHistogram);
+      const finalPagesWithText = pagesWithText;
+      // Release intermediate page spans and raw page slices before BPE tokenization runs.
+      pages.length = 0;
+      rawPages.length = 0;
+      fontHistogram.clear();
       return {
         markdown,
         rawText,
-        pagesWithText,
+        pagesWithText: finalPagesWithText,
         medianFontSize,
       };
     },

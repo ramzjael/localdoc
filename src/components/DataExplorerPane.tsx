@@ -10,6 +10,7 @@ type ExplorerTab = 'table' | 'stats';
 interface DataExplorerPaneProps {
   file: File;
   dataMode: DataModeState;
+  onChangeFile: () => void;
   onRemoveFile: () => void;
 }
 
@@ -18,6 +19,7 @@ const numberFormat = new Intl.NumberFormat('en-US');
 export default function DataExplorerPane({
   file,
   dataMode,
+  onChangeFile,
   onRemoveFile,
 }: DataExplorerPaneProps) {
   const [activeTab, setActiveTab] = useState<ExplorerTab>('table');
@@ -61,13 +63,22 @@ export default function DataExplorerPane({
         </dl>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <button
-            type="button"
-            onClick={onRemoveFile}
-            className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-700 transition-colors hover:bg-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-          >
-            Remove file
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onChangeFile}
+              className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+            >
+              Change file
+            </button>
+            <button
+              type="button"
+              onClick={onRemoveFile}
+              className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-700 transition-colors hover:bg-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            >
+              Remove file
+            </button>
+          </div>
 
           {summary && (
             <div

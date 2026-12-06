@@ -76,6 +76,9 @@ export function useDataMode(file: File | null, format: DataFileFormat | null): D
       return;
     }
 
+    const abortController = new AbortController();
+    const { signal } = abortController;
+
     setStatus('loading');
     setSummary(null);
     setLoadError(null);
@@ -91,11 +94,11 @@ export function useDataMode(file: File | null, format: DataFileFormat | null): D
 
     void (async () => {
       try {
-        const loadedSummary = await loadDatasetIntoDuckDb(file, format);
-        if (datasetVersionRef.current !== version) return;
+        const loadedSummary = await loadDatasetIntoDuckDb(file, format, signal);
+        if (datasetVersionRef.current !== version || signal.aborted) return;
 
-        const firstSlice = await queryDatasetPage(0, 50, loadedSummary.columns);
-        if (datasetVersionRef.current !== version) return;
+        const firstSlice = await queryDatasetPage(0, 50, loadedSummary.columns, signal);
+        if (datasetVersionRef.current !== version || signal.aborted) return;
 
         setSummary(loadedSummary);
         setTablePage(firstSlice);
@@ -104,7 +107,7 @@ export function useDataMode(file: File | null, format: DataFileFormat | null): D
         setQueryStatus('done');
         setStatus('ready');
       } catch (err: unknown) {
-        if (datasetVersionRef.current !== version) return;
+        if (datasetVersionRef.current !== version || signal.aborted) return;
         const message = err instanceof Error ? err.message : 'Failed to load dataset';
         setLoadError(message);
         setTableLoading(false);
@@ -112,7 +115,17 @@ export function useDataMode(file: File | null, format: DataFileFormat | null): D
         setStatus('error');
       }
     })();
+
+    return () => {
+      abortController.abort();
+    };
   }, [file, format]);
+
+  useEffect(() => {
+    return () => {
+      void clearLoadedDataset();
+    };
+  }, []);
 
   const fetchSlice = useCallback(
     async (nextPage: number, nextSize: DataPageSize, currentSummary: LoadedDatasetSummary) => {

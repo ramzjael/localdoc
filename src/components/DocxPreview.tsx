@@ -14,7 +14,7 @@ export default function DocxPreview({ state }: DocxPreviewProps) {
     const anchor = target.closest('a');
     if (!anchor) return;
     const href = anchor.getAttribute('href') ?? '';
-    if (!href.startsWith('#docx-preview-')) return;
+    if (!/^#docx-preview-[A-Za-z0-9_-]{1,110}$/.test(href)) return;
 
     event.preventDefault();
     const targetId = href.slice(1);

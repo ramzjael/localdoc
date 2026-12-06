@@ -3,7 +3,9 @@ import { Marked } from 'marked';
 
 const SAFE_DOCX_ID = /^docx-preview-[A-Za-z0-9_-]{1,110}$/;
 const SAFE_DOCX_HASH = /^#docx-preview-[A-Za-z0-9_-]{1,110}$/;
+const SAFE_INTERNAL_HASH = /^#[A-Za-z0-9_.:-]{1,120}$/;
 const SAFE_SPAN_COUNT = /^[1-9]\d{0,2}$/;
+const SAFE_CLASS_TOKEN = /^(?:md-table-wrap|text-(?:left|center|right)|language-[A-Za-z0-9_-]{1,40})$/;
 /** Only inline local raster data URIs are permitted; external URLs and SVG data URIs are stripped. */
 const SAFE_LOCAL_RASTER_DATA_URI =
   /^data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=\s]+$/i;
@@ -22,12 +24,23 @@ function ensurePurifyHooks(): void {
       }
     }
 
+    if (node.hasAttribute('class')) {
+      const safeClasses = (node.getAttribute('class') ?? '')
+        .split(/\s+/)
+        .filter((token) => SAFE_CLASS_TOKEN.test(token));
+      if (safeClasses.length > 0) {
+        node.setAttribute('class', safeClasses.join(' '));
+      } else {
+        node.removeAttribute('class');
+      }
+    }
+
     if (node.tagName === 'A') {
       const href = (node.getAttribute('href') ?? '').trim();
       if (/^(?:https?:|mailto:)/i.test(href)) {
         node.setAttribute('rel', 'noopener noreferrer');
         node.setAttribute('target', '_blank');
-      } else if (SAFE_DOCX_HASH.test(href) || (href.startsWith('#') && href.length > 1)) {
+      } else if (SAFE_DOCX_HASH.test(href) || SAFE_INTERNAL_HASH.test(href)) {
         node.removeAttribute('target');
         node.removeAttribute('rel');
       } else {
@@ -157,7 +170,43 @@ const DOCX_ALLOWED_ATTR = [
   'decoding',
 ];
 
-const FORBIDDEN_ATTR = ['style', 'onerror', 'onload', 'onclick', 'onmouseover', 'srcset'];
+const FORBIDDEN_ATTR = [
+  'style',
+  'onerror',
+  'onload',
+  'onclick',
+  'onmouseover',
+  'onfocus',
+  'onblur',
+  'srcset',
+  'formaction',
+  'xlink:href',
+  'ping',
+  'background',
+];
+
+const BASE_FORBIDDEN_TAGS = [
+  'script',
+  'style',
+  'iframe',
+  'object',
+  'embed',
+  'form',
+  'input',
+  'textarea',
+  'select',
+  'button',
+  'svg',
+  'math',
+  'base',
+  'link',
+  'meta',
+  'noscript',
+  'template',
+  'video',
+  'audio',
+  'source',
+];
 
 /** Sanitizes arbitrary HTML safely before inserting into the DOM (anti-XSS + strict CSP). */
 export function sanitizeHtml(dirtyHtml: string): string {
@@ -166,7 +215,7 @@ export function sanitizeHtml(dirtyHtml: string): string {
     ALLOWED_TAGS: MARKDOWN_ALLOWED_TAGS,
     ALLOWED_ATTR: MARKDOWN_ALLOWED_ATTR,
     ALLOW_DATA_ATTR: false,
-    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'img', 'svg'],
+    FORBID_TAGS: [...BASE_FORBIDDEN_TAGS, 'img'],
     FORBID_ATTR: FORBIDDEN_ATTR,
   });
 }
@@ -184,7 +233,7 @@ export function sanitizeDocxHtml(dirtyHtml: string): string {
     ALLOWED_TAGS: DOCX_ALLOWED_TAGS,
     ALLOWED_ATTR: DOCX_ALLOWED_ATTR,
     ALLOW_DATA_ATTR: false,
-    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'svg'],
+    FORBID_TAGS: BASE_FORBIDDEN_TAGS,
     FORBID_ATTR: FORBIDDEN_ATTR,
     RETURN_DOM_FRAGMENT: true,
   });

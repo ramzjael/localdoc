@@ -36,65 +36,92 @@ export function usePdfExtraction(file: File | null): ExtractionState {
       return;
     }
     let disposed = false;
-    const worker = new Worker(new URL('../workers/pdf.worker.ts', import.meta.url), {
-      type: 'module',
-    });
-    setState({ ...IDLE, status: 'running' });
+    let worker: Worker | null = null;
 
-    worker.onmessage = (event: MessageEvent<PdfWorkerResponse>) => {
-      if (disposed) return;
-      const msg = event.data;
-      switch (msg.type) {
-        case 'meta':
-          setState((s) => ({ ...s, total: msg.numPages }));
-          break;
-        case 'progress':
-          setState((s) => ({
-            ...s,
-            done: msg.done,
-            total: msg.total,
-            markdown: msg.previewMarkdown,
-          }));
-          break;
-        case 'result':
-          setState((s) => ({
-            ...s,
-            status: 'done',
-            done: msg.numPages,
-            total: msg.numPages,
-            markdown: msg.markdown,
-            tokenStats: msg.tokenStats,
-            hasTextLayer: msg.hasTextLayer,
-          }));
-          break;
-        case 'error':
-          setState((s) => ({ ...s, status: 'error', error: msg.message }));
-          break;
-        case 'cancelled':
-          break;
+    const shutdownWorker = (sendCancel: boolean): void => {
+      const active = worker;
+      if (!active) return;
+      worker = null;
+      if (sendCancel) {
+        try {
+          active.postMessage({ type: 'cancel' } satisfies PdfWorkerRequest);
+        } catch {
+          /* worker may already be closing */
+        }
       }
+      active.terminate();
     };
-    worker.onerror = () => {
-      if (disposed) return;
-      setState((s) => ({ ...s, status: 'error', error: 'The PDF worker crashed unexpectedly' }));
-    };
+
+    setState({ ...IDLE, status: 'running' });
 
     file
       .arrayBuffer()
       .then((buffer) => {
         if (disposed) return;
+        const nextWorker = new Worker(new URL('../workers/pdf.worker.ts', import.meta.url), {
+          type: 'module',
+        });
+        worker = nextWorker;
+
+        nextWorker.onmessage = (event: MessageEvent<PdfWorkerResponse>) => {
+          if (disposed) return;
+          const msg = event.data;
+          switch (msg.type) {
+            case 'meta':
+              setState((s) => ({ ...s, total: msg.numPages }));
+              break;
+            case 'progress':
+              setState((s) => ({
+                ...s,
+                done: msg.done,
+                total: msg.total,
+                markdown: msg.previewMarkdown,
+              }));
+              break;
+            case 'result':
+              shutdownWorker(false);
+              setState((s) => ({
+                ...s,
+                status: 'done',
+                done: msg.numPages,
+                total: msg.numPages,
+                markdown: msg.markdown,
+                tokenStats: msg.tokenStats,
+                hasTextLayer: msg.hasTextLayer,
+              }));
+              break;
+            case 'error':
+              shutdownWorker(false);
+              setState((s) => ({ ...s, status: 'error', error: msg.message }));
+              break;
+            case 'cancelled':
+              shutdownWorker(false);
+              break;
+          }
+        };
+
+        nextWorker.onerror = () => {
+          if (disposed) return;
+          shutdownWorker(false);
+          setState((s) => ({
+            ...s,
+            status: 'error',
+            error: 'The PDF worker crashed unexpectedly',
+          }));
+        };
+
         const request: PdfWorkerRequest = { type: 'open', buffer, assets: getPdfAssetUrls() };
-        worker.postMessage(request, [buffer]);
+        nextWorker.postMessage(request, [buffer]);
       })
       .catch(() => {
         if (disposed) return;
+        shutdownWorker(false);
         setState((s) => ({ ...s, status: 'error', error: 'Could not read the selected file' }));
       });
 
     return () => {
       disposed = true;
-      worker.postMessage({ type: 'cancel' } satisfies PdfWorkerRequest);
-      worker.terminate();
+      shutdownWorker(true);
     };
   }, [file]);
 

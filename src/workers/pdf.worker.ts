@@ -14,22 +14,31 @@ import {
 
 const ctx = self as DedicatedWorkerGlobalScope;
 let cancelled = false;
+let currentRunId = 0;
 
 function post(message: PdfWorkerResponse): void {
   ctx.postMessage(message);
 }
 
-async function extract(request: Extract<PdfWorkerRequest, { type: 'open' }>): Promise<void> {
+async function extract(
+  request: Extract<PdfWorkerRequest, { type: 'open' }>,
+  runId: number,
+): Promise<void> {
   cancelled = false;
   const loadingTask = pdfjs.getDocument({
     data: new Uint8Array(request.buffer),
     ...request.assets,
+    disableFontFace: true,
     useWorkerFetch: false,
   });
 
   try {
     const pdf = await loadingTask.promise;
     const total = pdf.numPages;
+    if (cancelled || runId !== currentRunId) {
+      post({ type: 'cancelled' });
+      return;
+    }
     post({ type: 'meta', numPages: total });
 
     const reconstructor = createPdfReconstructor(total);
@@ -37,7 +46,7 @@ async function extract(request: Extract<PdfWorkerRequest, { type: 'open' }>): Pr
     for (let start = 1; start <= total; start += PDF_BATCH_SIZE) {
       const end = Math.min(start + PDF_BATCH_SIZE - 1, total);
       for (let n = start; n <= end; n++) {
-        if (cancelled) {
+        if (cancelled || runId !== currentRunId) {
           post({ type: 'cancelled' });
           return;
         }
@@ -51,6 +60,10 @@ async function extract(request: Extract<PdfWorkerRequest, { type: 'open' }>): Pr
         }
       }
 
+      if (end < total) {
+        await pdf.cleanup();
+      }
+
       post({
         type: 'progress',
         done: end,
@@ -62,7 +75,7 @@ async function extract(request: Extract<PdfWorkerRequest, { type: 'open' }>): Pr
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
 
-    if (cancelled) {
+    if (cancelled || runId !== currentRunId) {
       post({ type: 'cancelled' });
       return;
     }
@@ -73,6 +86,11 @@ async function extract(request: Extract<PdfWorkerRequest, { type: 'open' }>): Pr
       ? computeTokenStats(rawText, markdown)
       : computeTokenStats('', '');
 
+    if (cancelled || runId !== currentRunId) {
+      post({ type: 'cancelled' });
+      return;
+    }
+
     post({
       type: 'result',
       numPages: total,
@@ -82,7 +100,7 @@ async function extract(request: Extract<PdfWorkerRequest, { type: 'open' }>): Pr
       tokenStats,
     });
   } finally {
-    await loadingTask.destroy();
+    await loadingTask.destroy().catch(() => undefined);
   }
 }
 
@@ -92,7 +110,9 @@ ctx.onmessage = (event: MessageEvent<PdfWorkerRequest>) => {
     cancelled = true;
     return;
   }
-  extract(request).catch((error: unknown) => {
+  const runId = ++currentRunId;
+  extract(request, runId).catch((error: unknown) => {
+    if (cancelled || runId !== currentRunId) return;
     post({
       type: 'error',
       message: error instanceof Error ? error.message : 'Failed to read the PDF',
