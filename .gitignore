@@ -72,5 +72,6 @@ tmp/
 temp/
 *.tmp
 
-# ── pdfjs-dist assets copiados por scripts/copy-pdfjs-assets.mjs
+# ── Assets locales copiados desde node_modules por scripts/copy-*-assets.mjs
 public/pdfjs/
+public/duckdb/

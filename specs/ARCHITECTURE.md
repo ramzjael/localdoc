@@ -29,7 +29,7 @@
 | Estilos | **Tailwind CSS** | Estilos utilitarios; sin librerías de componentes pesadas. |
 | PDF | **pdfjs-dist** | Render de vista previa y extracción de `TextContent` con coordenadas (`transform`, `width`, `height`, `fontName`) en Web Worker. |
 | DOCX | **mammoth** | DOCX → HTML semántico → Markdown. |
-| Datos | **@duckdb/duckdb-wasm** | SQL local sobre CSV, JSON y Parquet (bundles `mvp`/`eh` servidos localmente, `selectBundle` con URLs propias). |
+| Datos | **@duckdb/duckdb-wasm** (`1.28.0`) | SQL local sobre CSV, JSON y Parquet (bundles `mvp`/`eh` copiados a `public/duckdb/` y cargados con `selectBundle` desde el propio origen, con soporte Parquet/CSV/JSON estático en WASM y 0 descargas remotas de extensiones). |
 
 ### 2.2 Dependencias complementarias previstas
 
@@ -126,9 +126,7 @@ conversión a Markdown GFM (panel derecho) → mismo contador de tokens y accion
 
 ### 4.3 Modo Datos
 
-`File` → `db.registerFileHandle` / `registerFileBuffer` → vista `read_csv_auto` /
-`read_json_auto` / `read_parquet` expuesta como tabla `data` → consultas paginadas
-(`LIMIT/OFFSET`) → estadísticas (`SUMMARIZE data`) → resultado → tabla Markdown.
+`File` → `db.registerFileHandle` (`BROWSER_FILEREADER`) / `registerFileBuffer` → tabla/vista `data` (`read_csv_auto`, `read_parquet` o `insertJSONFromPath`) → consultas paginadas (`LIMIT/OFFSET`) → estadísticas (`SUMMARIZE data`) → resultado → tabla Markdown GFM con límite configurable de filas. La CSP mantiene `script-src 'self' 'wasm-unsafe-eval'` y `connect-src 'self'` sin relajaciones adicionales.
 
 ## 5. Protocolo de workers
 

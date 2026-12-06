@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 interface SplitViewProps {
   left: ReactNode;
   right: ReactNode;
+  leftTitle?: string;
+  rightTitle?: string;
 }
 
 interface PaneProps {
@@ -21,11 +23,16 @@ function Pane({ title, children }: PaneProps) {
   );
 }
 
-export default function SplitView({ left, right }: SplitViewProps) {
+export default function SplitView({
+  left,
+  right,
+  leftTitle = 'Original',
+  rightTitle = 'Clean Markdown',
+}: SplitViewProps) {
   return (
     <main className="flex min-h-0 flex-1 flex-col gap-3 p-3 md:flex-row">
-      <Pane title="Original">{left}</Pane>
-      <Pane title="Clean Markdown">{right}</Pane>
+      <Pane title={leftTitle}>{left}</Pane>
+      <Pane title={rightTitle}>{right}</Pane>
     </main>
   );
 }

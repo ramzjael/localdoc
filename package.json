@@ -9,10 +9,11 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "predev": "node scripts/copy-pdfjs-assets.mjs",
-    "prebuild": "node scripts/copy-pdfjs-assets.mjs"
+    "predev": "node scripts/copy-pdfjs-assets.mjs && node scripts/copy-duckdb-assets.mjs",
+    "prebuild": "node scripts/copy-pdfjs-assets.mjs && node scripts/copy-duckdb-assets.mjs"
   },
   "dependencies": {
+    "@duckdb/duckdb-wasm": "1.28.0",
     "dompurify": "^3.5.1",
     "gpt-tokenizer": "^4.1.2",
     "mammoth": "^1.13.0",

@@ -1,5 +1,7 @@
 export type DocumentFormat = 'pdf' | 'docx';
 
+export type DataFileFormat = 'csv' | 'json' | 'parquet';
+
 export type DetectedFileKind = 'pdf' | 'docx' | 'legacy-doc' | 'data' | 'unsupported';
 
 export interface FileMetadataLike {
@@ -10,16 +12,29 @@ export interface FileMetadataLike {
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const LEGACY_DOC_MIME = 'application/msword';
 
-const DATA_MIMES = new Set([
-  'text/csv',
-  'text/tab-separated-values',
-  'application/csv',
-  'application/json',
-  'application/ld+json',
-  'application/x-ndjson',
-  'application/vnd.apache.parquet',
-  'application/parquet',
-]);
+const CSV_MIMES = new Set(['text/csv', 'text/tab-separated-values', 'application/csv']);
+const JSON_MIMES = new Set(['application/json', 'application/ld+json', 'application/x-ndjson']);
+const PARQUET_MIMES = new Set(['application/vnd.apache.parquet', 'application/parquet']);
+
+/** Detects the specific structured dataset format (CSV/TSV, JSON/NDJSON, or Parquet), or null. */
+export function detectDataFormat(file: FileMetadataLike): DataFileFormat | null {
+  const name = file.name.trim().toLowerCase();
+  const mime = (file.type ?? '').trim().toLowerCase();
+
+  if (PARQUET_MIMES.has(mime) || /\.parquet$/i.test(name)) {
+    return 'parquet';
+  }
+
+  if (JSON_MIMES.has(mime) || /\.(?:json|jsonl|ndjson)$/i.test(name)) {
+    return 'json';
+  }
+
+  if (CSV_MIMES.has(mime) || /\.(?:csv|tsv)$/i.test(name)) {
+    return 'csv';
+  }
+
+  return null;
+}
 
 /**
  * Automatically detects the logical LocalDoc file category from filename extension and MIME type.
@@ -41,7 +56,7 @@ export function detectFileKind(file: FileMetadataLike): DetectedFileKind {
     return 'legacy-doc';
   }
 
-  if (DATA_MIMES.has(mime) || /\.(?:csv|tsv|json|jsonl|ndjson|parquet)$/i.test(name)) {
+  if (detectDataFormat(file) !== null) {
     return 'data';
   }
 
@@ -60,8 +75,11 @@ export function formatDetectedFileType(file: FileMetadataLike): string {
       return rawMime && rawMime !== DOCX_MIME ? `DOCX (${rawMime})` : 'DOCX (OOXML document)';
     case 'legacy-doc':
       return rawMime ? `Legacy Word .doc (${rawMime})` : 'Legacy Word .doc';
-    case 'data':
-      return rawMime || 'Structured data file';
+    case 'data': {
+      const dataFormat = detectDataFormat(file);
+      const label = dataFormat ? dataFormat.toUpperCase() : 'DATA';
+      return rawMime ? `${label} (${rawMime})` : label;
+    }
     case 'unsupported':
       return rawMime || 'unknown';
   }
