@@ -82,7 +82,10 @@ localdoc/
 │   │                         #   formato de tablas Markdown, detección de tipo de archivo
 │   └── styles/               # Entrada de Tailwind
 ├── cli/                      # CLI Node.js (importa src/parsers/)
-│   └── index.ts
+│   ├── index.ts              #   Entrada: E/S, códigos de salida, --stats
+│   ├── args.ts               #   Parsing de argumentos con node:util parseArgs + texto de --help
+│   ├── convert.ts            #   PDF (pdfjs-dist legacy) / DOCX → Markdown con el motor compartido
+│   └── vite.config.ts        #   Build SSR de Vite → cli/dist/localdoc.mjs (ignorado por Git)
 ├── skill/
 │   └── SKILL.md              # Skill para agentes de IA
 ├── tests/                    # Specs de Playwright (leen de corpus/)
@@ -151,7 +154,22 @@ conversión a Markdown GFM (panel derecho) → mismo contador de tokens y accion
 
 ## 8. CLI
 
-- Node.js ≥ 20, ESM. Importa `src/parsers/` y usa la build *legacy* de `pdfjs-dist` para Node.
+- Node.js ≥ 22.13 (mínimo exigido por `pdfjs-dist` 6, ver su campo `engines`), ESM. Importa
+  `src/parsers/` y usa la build *legacy* de `pdfjs-dist` para Node, cargada de forma diferida
+  y ejecutada en el propio proceso (sin worker por URL ni `fetch`); CMaps, fuentes estándar y
+  `.wasm` se leen del disco desde `node_modules/pdfjs-dist/`.
 - Uso previsto: `localdoc <archivo.pdf|docx> [-o salida.md] [--stats]`.
-- Offline: sin red, sin telemetría. El mismo test de corpus valida que CLI y web producen
-  el mismo Markdown.
+- El bucle por lotes de páginas vive en `src/parsers/pdf/document.ts`
+  (`reconstructPdfDocument`, tipos estructurales sin dependencia de `pdfjs-dist`) y lo comparten
+  `pdf.worker.ts` y la CLI, de modo que ambos generan exactamente el mismo Markdown.
+- Argumentos con `node:util` `parseArgs` (sin dependencia nueva; no se usa `commander`).
+- Build: `npm run build:cli` (incluido en `npm run build`) empaqueta `cli/` + `src/` con Vite
+  en modo SSR en un único `cli/dist/localdoc.mjs` ejecutable; las dependencias npm quedan
+  externas y se resuelven desde `node_modules`. Entrada `bin` → `localdoc`.
+- stdout contiene solo el Markdown; errores, avisos y `--stats` van a stderr. Códigos de
+  salida: `0` éxito, `1` fallo de conversión, `2` error de uso / tipo no soportado,
+  `3` sin texto extraíble (PDF escaneado).
+- Offline: sin red, sin telemetría (verificable con
+  `node --permission --allow-fs-read='*' cli/dist/localdoc.mjs <archivo>`, sin `--allow-net`).
+  El test `tests/cli-parity.spec.ts` valida que CLI y web producen el mismo Markdown.
+- `skill/SKILL.md` documenta para agentes de IA cuándo y cómo invocar la CLI.

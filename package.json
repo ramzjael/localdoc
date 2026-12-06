@@ -5,9 +5,16 @@
   "description": "Suite documental y de datos 100 % local en el navegador",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "localdoc": "cli/dist/localdoc.mjs"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && npm run build:cli",
+    "build:cli": "vite build --config cli/vite.config.ts",
     "preview": "vite preview",
     "test": "playwright test",
     "test:ui": "playwright test --ui",

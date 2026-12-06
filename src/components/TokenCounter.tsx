@@ -1,4 +1,5 @@
 import type { TokenStats } from '../parsers/types';
+import { formatSavingsPercent, normalizeSavingsPercent } from '../utils/tokenFormat';
 
 interface TokenCounterProps {
   stats: TokenStats;
@@ -8,8 +9,8 @@ const numberFormat = new Intl.NumberFormat('en-US');
 
 export default function TokenCounter({ stats }: TokenCounterProps) {
   const { tokensRaw, tokensClean, savingsPercent, encoding } = stats;
-  const normalizedSavings = Math.abs(savingsPercent) < 0.05 ? 0 : savingsPercent;
-  const formattedSavings = `${normalizedSavings.toFixed(1)}%`;
+  const normalizedSavings = normalizeSavingsPercent(savingsPercent);
+  const formattedSavings = formatSavingsPercent(savingsPercent);
   const tokenDelta = tokensRaw - tokensClean;
 
   let savingsBadgeClass =

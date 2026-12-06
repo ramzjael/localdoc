@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import * as pdfjs from 'pdfjs-dist';
 import * as pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs';
-import { createPdfReconstructor } from '../parsers/pdf';
+import { reconstructPdfDocument } from '../parsers/pdf';
 import { computeTokenStats } from '../utils/tokens';
 import {
   PDF_BATCH_SIZE,
@@ -41,46 +41,27 @@ async function extract(
     }
     post({ type: 'meta', numPages: total });
 
-    const reconstructor = createPdfReconstructor(total);
+    const outcome = await reconstructPdfDocument(pdf, {
+      batchSize: PDF_BATCH_SIZE,
+      isCancelled: () => cancelled || runId !== currentRunId,
+      onBatch: async ({ done, reconstructor }) => {
+        post({
+          type: 'progress',
+          done,
+          total,
+          previewMarkdown: reconstructor.getPreviewMarkdown(),
+        });
+        // Yield so a pending `cancel` message can be handled between batches.
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      },
+    });
 
-    for (let start = 1; start <= total; start += PDF_BATCH_SIZE) {
-      const end = Math.min(start + PDF_BATCH_SIZE - 1, total);
-      for (let n = start; n <= end; n++) {
-        if (cancelled || runId !== currentRunId) {
-          post({ type: 'cancelled' });
-          return;
-        }
-        const page = await pdf.getPage(n);
-        try {
-          const viewport = page.getViewport({ scale: 1 });
-          const content = await page.getTextContent();
-          reconstructor.addPage(content, viewport, n);
-        } finally {
-          page.cleanup();
-        }
-      }
-
-      if (end < total) {
-        await pdf.cleanup();
-      }
-
-      post({
-        type: 'progress',
-        done: end,
-        total,
-        previewMarkdown: reconstructor.getPreviewMarkdown(),
-      });
-
-      // Yield so a pending `cancel` message can be handled between batches.
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    }
-
-    if (cancelled || runId !== currentRunId) {
+    if (outcome.status === 'cancelled') {
       post({ type: 'cancelled' });
       return;
     }
 
-    const { markdown, rawText, pagesWithText } = reconstructor.finalize();
+    const { markdown, rawText, pagesWithText } = outcome.result;
     const hasTextLayer = pagesWithText > 0;
     const tokenStats = hasTextLayer
       ? computeTokenStats(rawText, markdown)

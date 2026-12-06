@@ -1,4 +1,12 @@
 export {
+  reconstructPdfDocument,
+  type PdfBatchProgress,
+  type PdfDocumentExtractionOptions,
+  type PdfDocumentExtractionOutcome,
+  type PdfDocumentLike,
+  type PdfPageLike,
+} from './document.ts';
+export {
   computeMedianFontSize,
   extractPageGeometry,
   mergeItemsIntoSpans,
