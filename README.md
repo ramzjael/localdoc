@@ -11,14 +11,13 @@ LocalDoc converts confidential **PDF** and **DOCX** documents into structured Gi
 
 > **Live Demo:** _Coming soon_ <!-- Replace with deployed URL, e.g. [Open LocalDoc](https://your-domain.example) -->
 
-<!--
-  Screenshot / GIF placeholder:
-  Uncomment the markup below once a capture is added (e.g. docs/localdoc-demo.gif or docs/screenshot.png).
+### Document Mode
 
-  <p align="center">
-    <img src="docs/localdoc-demo.gif" alt="LocalDoc split-view Document Mode and DuckDB-WASM Data Mode" width="960" />
-  </p>
--->
+![LocalDoc Document Mode — split-view PDF preview, clean GFM Markdown, and offline BPE token savings](docs/document-mode.png)
+
+### Data Mode
+
+![LocalDoc Data Mode — local DuckDB-WASM dataset explorer, read-only SQL console, and GFM Markdown table export](docs/data-mode.png)
 
 ---
 
